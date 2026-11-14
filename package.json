@@ -1,0 +1,18 @@
+{
+  "name": "vmeste-watch-party",
+  "version": "2.0.1",
+  "private": true,
+  "description": "Telegram Mini App for synchronized video, friends, private messages and voice rooms",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "check": "node --check server.js",
+    "dev": "node --env-file-if-exists=.env server.js --allow-guests"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
