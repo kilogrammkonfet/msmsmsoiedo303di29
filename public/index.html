@@ -170,7 +170,7 @@ h3{margin:0 2px 10px;font-size:14px;font-weight:700;color:var(--muted)}
 (()=>{'use strict';
 const $=id=>document.getElementById(id);const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#0e0f14');tg.setBackgroundColor('#0e0f14');tg.setBottomBarColor&&tg.setBottomBarColor('#12131a')}catch(e){}}
 const user=tg?.initDataUnsafe?.user;const BOT='date202bot';let authToken=localStorage.getItem('wt-auth')||'',guestId=localStorage.getItem('wt-guest')||('guest:'+crypto.randomUUID()),myUserId=null,searchProvider='youtube',activeDM=null;
-const params=new URLSearchParams(location.search);const start=(tg?.initDataUnsafe?.start_param||params.get('startapp')||location.hash.slice(1)||'').replace(/[^\w-]/g,'');
+const params=new URLSearchParams(location.search);const rawStart=tg?.initDataUnsafe?.start_param||params.get('startapp')||(location.hash.includes('=')?'':location.hash.slice(1))||'';const start=String(rawStart).replace(/[^\w-]/g,'').slice(0,48);
 const roomId=start||('r'+Math.random().toString(36).slice(2,9));
 let ws=null,me=null,connected=false,retry=0,roomState=null,current=null,frame=null,ytPos=0,ytState=-1,ignoreUntil=0,lastReport=0,offset=0,items=[],filter='all',observer=null;
 let localStream=null,voiceActive=false,micMuted=false,voicePeers=new Map(),voiceNames=new Map(),pendingIce=new Map();
