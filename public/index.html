@@ -271,19 +271,63 @@ body.room-mode main{padding-bottom:var(--nav)}
 .voice-dock.in-compose #voiceJoin{width:44px;min-width:44px;height:44px;font-size:0}
 .voice-dock.in-compose #voiceJoin::before{content:"🎙";font-size:19px}
 .voice-dock.in-compose .vchips{position:absolute;left:12px;bottom:100%;padding:0 0 6px}
+
+/* ===== v6: icons, presets, motion ===== */
+.btn-ico{width:17px;height:17px;flex:none;display:inline-block;vertical-align:-3px;margin-right:7px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+button:has(.btn-ico){display:inline-flex;align-items:center;justify-content:center}
+button.icon-only .btn-ico{width:19px;height:19px;margin:0}
+.nav-btn i{display:grid;place-items:center;padding:3px 18px}.nav-btn .btn-ico{width:22px;height:22px;margin:0}
+.person-actions button .btn-ico,.watch-btn .btn-ico{width:15px;height:15px}.person-actions button .btn-ico{margin-right:5px}
+.voice-dock.in-compose #voiceJoin::before{content:none}.voice-dock.in-compose #voiceJoin .btn-ico{margin:0;width:20px;height:20px}
+.voice-dock .voice-btn .btn-ico{margin-right:6px}.voice-dock.in-compose .voice-btn .btn-ico{margin:0}
+.theme-btn{display:grid;place-items:center;width:40px;height:40px}
+body[data-screen=feed] .voice-dock:not(:has(#voiceLeave:not([hidden]))){display:none}
+#playerStatus a{color:var(--accent);font-weight:600;text-decoration:none}
+html[data-style=sunset]{--bg:#150d11;--surface:#211319;--raise:#2c1a22;--line:rgba(255,255,255,.08);--text:#fbeee8;--muted:#a98f8f;--accent:#ff7a59;--accent-soft:rgba(255,122,89,.18);--onaccent:#1b0e12}
+html[data-style=ocean]{--bg:#07131c;--surface:#0e202d;--raise:#142a3a;--line:rgba(255,255,255,.08);--text:#e6f4fb;--muted:#7f9bad;--accent:#2fa8f0;--accent-soft:rgba(47,168,240,.18);--onaccent:#06131c}
+html[data-style=mint]{--bg:#08140f;--surface:#0f1f18;--raise:#162a21;--line:rgba(255,255,255,.08);--text:#e4f6ee;--muted:#7fa393;--accent:#3fd69b;--accent-soft:rgba(63,214,155,.18);--onaccent:#04140d}
+html[data-style=sakura]{--bg:#fbf1f3;--surface:#fff;--raise:#f6e6ea;--line:#efd9df;--text:#2a1a20;--muted:#8a6f78;--accent:#d9467f;--accent-soft:#fde4ee;--onaccent:#fff}
+html[data-style]:not([data-style=pop]) body{background:var(--bg);color:var(--text)}
+html[data-style]:not([data-style=pop]) body :is(.bottom-nav,.toast,#rtray){background:var(--surface);color:var(--text);border-color:var(--line)}
+html[data-style]:not([data-style=pop]) body :is(.primary-btn,.send-btn,.icon-btn,.voice-btn:not(.secondary),.brand-mark){background:var(--accent);color:var(--onaccent,#fff)}
+html[data-style]:not([data-style=pop]) body .message.mine .m-text{background:var(--accent);color:var(--onaccent,#fff)}
+html[data-style]:not([data-style=pop]) body :is(.chat-input,input){background:var(--raise);color:var(--text)}
+html[data-style]:not([data-style=pop]) body :is(.room-compose,.reply-bar){background:var(--bg)}
+html[data-style]:not([data-style=pop]) body .nav-btn.active i{color:var(--accent);background:var(--accent-soft)}
+#presets{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:720px;z-index:66;background:var(--surface);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;padding:16px 16px calc(16px + var(--sab));box-shadow:0 -20px 50px rgba(0,0,0,.4);animation:sheetUp .28s cubic-bezier(.2,.8,.2,1)}
+#presets[hidden]{display:none}#presets h4{margin:0 0 12px;font-size:15px;font-weight:700;color:var(--text)}
+.pgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pcard{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border-radius:16px;border:2px solid var(--line);background:var(--raise);color:var(--text);font-size:12px;font-weight:600}.pcard.on{border-color:var(--accent)}
+.pcard i{width:100%;height:42px;border-radius:10px;display:grid;place-items:end start;padding:6px;border:1px solid rgba(128,128,128,.3)}.pcard b{width:22px;height:10px;border-radius:5px}
+@keyframes sheetUp{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+@keyframes msgIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes popIn{from{opacity:0;transform:translateX(-50%) scale(.85)}to{opacity:1;transform:translateX(-50%) scale(1)}}
+.message,.search-card,.person-row{animation:msgIn .26s cubic-bezier(.2,.8,.2,1)}
+#rtray:not([hidden]){animation:popIn .18s cubic-bezier(.2,1.2,.4,1)}
+.nav-btn i,.nav-btn .btn-ico{transition:transform .22s cubic-bezier(.3,1.4,.5,1),background-color .2s,color .2s}.nav-btn.active .btn-ico{transform:translateY(-1px) scale(1.1)}
+.video-card{transition:transform .2s,box-shadow .2s}.video-card:active{transform:scale(.985)}
+
+/* ===== v6.1: fixes for icon layer ===== */
+button[hidden],.theme-btn[hidden]{display:none!important}
+.pfs-exit{display:none!important}body.pfs .pfs-exit{display:grid!important}
+.room-bar span,.room-bar strong{white-space:nowrap}
+.rb-actions button{padding:0 9px}.rb-actions button .btn-ico{margin-right:5px}.rb-actions button.icon-only .btn-ico,.rb-actions .fs-btn .btn-ico{margin:0}
+
+#invite2{font-size:0;padding:0 9px}#invite2 .btn-ico{margin:0;width:19px;height:19px}
+.room-bar>:first-child{min-width:0;flex:1}
 </style></head><body>
 <header><div class="brand"><span class="brand-mark">▶</span>вместе</div><div class="grow"></div><div class="room-state" id="connection"><i class="status-dot"></i><span id="connectionText">Подключение</span></div></header>
 <main>
 <section class="screen active" id="screen-feed">
  <div class="heading"><h1>Что будем смотреть?</h1><p>Добавьте видео и запускайте просмотр всей компанией.</p></div>
- <div class="room-card"><div class="room-icon">👥</div><div class="room-meta"><strong>Ваша комната</strong><span id="roomCaption">Вы можете пригласить друзей по ссылке</span></div><button class="quiet-btn" id="invite">Пригласить ↗</button></div>
+ <div class="room-card"><div class="room-icon">👥</div><div class="room-meta"><strong>Ваша комната</strong><span id="roomCaption">Вы можете пригласить друзей по ссылке</span></div><button class="quiet-btn" id="invite">Пригласить</button></div>
  <div class="panel search-panel"><p class="section-label">Найти видео по названию</p><div class="search-provider"><button class="filter active" id="search-yt">YouTube</button><button class="filter" id="search-vk">VK Видео</button></div><div class="search-row"><input id="videoQuery" placeholder="Например: Интерстеллар трейлер" autocomplete="off"><button class="primary-btn" id="videoSearch">Найти</button></div><div class="search-results" id="searchResults"></div><p class="hint">Показываем обложку и название. Выберите ролик, чтобы добавить его в общую комнату.</p></div>
  <div class="panel add-panel"><p class="section-label">Добавить видео по ссылке</p><div class="url-row"><input id="url" inputmode="url" placeholder="Ссылка на YouTube или VK" autocomplete="off"><button class="primary-btn" id="add">Добавить</button></div><p class="hint">Поддерживаются обычные ссылки, Shorts и VK Видео.</p></div>
  <div class="tabs"><button class="filter active" id="filter-all">Все видео</button><button class="filter" id="filter-yt">YouTube</button><button class="filter" id="filter-vk">VK Видео</button></div>
  <div class="feed" id="feed"></div>
 </section>
 <section class="screen" id="screen-player">
- <div class="room-bar"><div class="rb-count"><i class="rb-dot"></i><b id="memberCount">1</b><span>в комнате</span></div><div class="rb-actions"><button class="quiet-btn" id="roomAdd">＋ Видео</button><button class="quiet-btn" id="invite2">Пригласить</button></div></div>
+ <div class="room-bar"><div class="rb-count"><i class="rb-dot"></i><b id="memberCount">1</b><span>в комнате</span></div><div class="rb-actions"><button class="quiet-btn" id="roomAdd">Видео</button><button class="quiet-btn" id="invite2" aria-label="Пригласить">Пригласить</button></div></div>
  <div class="player-wrap" id="player"><div class="player-empty"><div class="pe-icon">▶</div>Пока ничего не запущено<br><button class="primary-btn pe-btn" id="pickVideo">Выбрать видео</button></div></div>
  <div class="now-playing"><i class="live-dot"></i><span id="playerStatus">Ожидаем видео</span></div>
  <div class="room-chat" id="playerChat"></div>
@@ -293,7 +337,7 @@ body.room-mode main{padding-bottom:var(--nav)}
 <section class="screen" id="screen-messages"><div class="heading"><h1>Личные сообщения</h1><p>Переписывайтесь с друзьями один на один.</p></div><div class="dm-layout"><div class="panel add-panel"><p class="section-label">Выберите друга</p><div class="dialog-list" id="dialogFriends"></div></div><div class="panel chat-panel" id="dmPanel"><div class="subtle" id="dmTitle">Сначала выберите друга</div><div class="dm-messages" id="dmMessages"></div><div class="chat-compose"><input id="dmInput" class="chat-input" placeholder="Личное сообщение" disabled><button class="primary-btn send-btn" id="dmSend" disabled>↑</button></div></div></div></section>
 <section class="screen" id="screen-chat"><div class="heading"><h1>Общий чат</h1><p>Общайтесь, пока смотрите видео.</p></div><div class="panel chat-panel"><div class="chat-list" id="chat"></div><div class="chat-compose"><input id="name" class="chat-input name-input" maxlength="16" placeholder="Имя"><input id="message" class="chat-input" maxlength="300" placeholder="Написать сообщение"><button class="primary-btn send-btn" id="send" aria-label="Отправить">↑</button></div></div></section>
 </main>
-<div class="voice-dock" id="voiceDock"><div class="voice-mark">🎙</div><div class="voice-copy"><strong id="voiceTitle">Голосовая комната</strong><span id="voiceStatus">Можно подключиться и разговаривать во время просмотра</span></div><button class="voice-btn" id="voiceJoin" aria-label="Войти в голосовую комнату">🎙 Голос</button><button class="voice-btn secondary" id="voiceMute" hidden aria-label="Микрофон">🎙</button><button class="voice-btn leave" id="voiceLeave" hidden aria-label="Выйти из голоса">✕</button></div><div class="voice-audios" id="remoteAudios"></div>
+<div class="voice-dock" id="voiceDock"><div class="voice-mark">🎙</div><div class="voice-copy"><strong id="voiceTitle">Голосовая комната</strong><span id="voiceStatus">Можно подключиться и разговаривать во время просмотра</span></div><button class="voice-btn" id="voiceJoin" aria-label="Войти в голосовую комнату">Голос</button><button class="voice-btn secondary" id="voiceMute" hidden aria-label="Микрофон">🎙</button><button class="voice-btn leave" id="voiceLeave" hidden aria-label="Выйти из голоса">✕</button></div><div class="voice-audios" id="remoteAudios"></div>
 <nav class="bottom-nav"><div class="nav-inner"><button class="nav-btn active" data-screen="feed"><i>▦</i>Лента</button><button class="nav-btn" data-screen="player"><i>▶</i>Комната</button><button class="nav-btn" data-screen="friends"><i>♧</i>Друзья</button><button class="nav-btn" data-screen="messages"><i>✉</i>Личные</button></div></nav><div class="toast" id="toast"></div>
 <script>
 (()=>{'use strict';
@@ -319,8 +363,8 @@ function safeImg(u){try{const x=new URL(u);if(x.protocol!=='https:')return '';co
 async function authenticate(){localStorage.setItem('wt-guest',guestId);const d=await fetch('/api/auth',{method:'POST',headers:{'content-type':'application/json',...(authToken?{authorization:'Bearer '+authToken}:{})},body:JSON.stringify({initData:tg?.initData||'',name:user?.first_name||'Гость'})}).then(r=>r.json().catch(()=>({error:'Нет связи с сервером'})));if(!d.token)throw new Error(d.error||'Не удалось войти');authToken=d.token;myUserId=d.user.id;localStorage.setItem('wt-auth',authToken);$('name').value=d.user.name||'Гость'}
 function switchScreen(name){document.body.classList.toggle('room-mode',name==='player');document.querySelectorAll('.screen').forEach(x=>x.classList.toggle('active',x.id==='screen-'+name));document.querySelectorAll('.nav-btn').forEach(x=>x.classList.toggle('active',x.dataset.screen===name));if(name!=='feed')stopPreviews();else renderPreviews();if(name==='player'){const c=$('playerChat');if(c)c.scrollTop=c.scrollHeight}else document.querySelector('main').scrollTo({top:0,behavior:'smooth'});onScreen(name)}
 document.querySelectorAll('.nav-btn').forEach(b=>b.addEventListener('click',()=>switchScreen(b.dataset.screen)));
-function parseUrl(raw){let u;try{u=new URL(raw.trim())}catch{return null}const host=u.hostname.toLowerCase().replace(/^www\./,'');let m;if(['youtu.be','youtube.com','m.youtube.com','music.youtube.com'].includes(host)){m=u.pathname.match(/\/(?:shorts\/|embed\/|live\/)?([\w-]{11})/);const id=u.searchParams.get('v')||m?.[1];if(id&&/^[\w-]{11}$/.test(id))return{src:'yt',vid:id}}if(host==='vk.com'||host==='m.vk.com'||host==='vkvideo.ru'){m=(u.pathname+' '+u.search).match(/video(-?\d+_\d+)/);if(m)return{src:'vk',vid:m[1]}}return null}
-function vkUrl(v){const [oid,id]=v.split('_');return `https://vk.com/video_ext.php?oid=${oid}&id=${id}&hd=2`}
+function parseUrl(raw){let u;try{u=new URL(raw.trim())}catch{return null}const host=u.hostname.toLowerCase().replace(/^www\./,'');let m;if(['youtu.be','youtube.com','m.youtube.com','music.youtube.com'].includes(host)){m=u.pathname.match(/\/(?:shorts\/|embed\/|live\/)?([\w-]{11})/);const id=u.searchParams.get('v')||m?.[1];if(id&&/^[\w-]{11}$/.test(id))return{src:'yt',vid:id}}if(/(^|\.)(vk\.com|vk\.ru|vkvideo\.ru)$/.test(host)){const t=u.pathname+' '+u.search;m=t.match(/video(-?\d+_\d+)(?:_(\w{6,24}))?/);const q=t.match(/oid=(-?\d+)[^\s]*?[&?]id=(\d+)|id=(\d+)[^\s]*?[&]oid=(-?\d+)/);const hk=(t.match(/[?&]hash=(\w{6,24})/)||[])[1];if(m)return{src:'vk',vid:m[1]+((m[2]||hk)?'_'+(m[2]||hk):'')};if(q){const o=q[1]||q[4],i=q[2]||q[3];return{src:'vk',vid:o+'_'+i+(hk?'_'+hk:'')}}}return null}
+function vkUrl(v){const [oid,id,h]=v.split('_');return `https://vk.com/video_ext.php?oid=${oid}&id=${id}&hd=2${h?'&hash='+h:''}`}
 function clearPreviewFrames(){document.querySelectorAll('.thumb iframe').forEach(x=>x.remove())}
 function stopPreviews(){observer?.disconnect();observer=null;clearPreviewFrames()}
 function renderPreviews(){stopPreviews()}
@@ -328,7 +372,7 @@ function renderFeed(){stopPreviews();const root=$('feed');root.replaceChildren()
 function setFilter(v){filter=v;['all','yt','vk'].forEach(k=>$('filter-'+k).classList.toggle('active',k===v));renderFeed()}
 $('filter-all').onclick=()=>setFilter('all');$('filter-yt').onclick=()=>setFilter('yt');$('filter-vk').onclick=()=>setFilter('vk');
 async function addVideo(){const v=parseUrl($('url').value);if(!v){toast('Проверьте ссылку: поддерживаются YouTube и VK');return}if(items.some(x=>x.src===v.src&&x.vid===v.vid)){toast('Это видео уже есть в ленте');return}const raw=$('url').value;$('url').value='';$('add').disabled=true;try{let meta={title:v.src==='yt'?'Видео с YouTube':'Видео из VK',thumbnail:v.src==='yt'?`https://i.ytimg.com/vi/${v.vid}/hqdefault.jpg`:''};try{meta=await api(`/api/video-info?source=${v.src}&id=${encodeURIComponent(v.vid)}`)}catch{}send({t:'feed',item:{...v,...meta,by:($('name').value||'Участник').slice(0,40)}});setFilter(v.src)}finally{$('add').disabled=false}}$('add').onclick=addVideo;$('url').addEventListener('keydown',e=>{if(e.key==='Enter')addVideo()});
-function mount(v){current=v;ytPos=0;ytState=-1;const p=$('player');p.replaceChildren();frame=document.createElement('iframe');frame.allow='autoplay; fullscreen; encrypted-media; picture-in-picture';frame.allowFullscreen=true;if(v.src==='yt'){frame.src=`https://www.youtube.com/embed/${v.vid}?enablejsapi=1&playsinline=1&rel=0&origin=${encodeURIComponent(location.origin)}`;$('playerStatus').innerHTML='<strong>YouTube</strong> · синхронизация включена'}else{frame.src=vkUrl(v.vid);$('playerStatus').innerHTML='<strong>VK Видео</strong> · открытие синхронизировано'}p.append(frame);if(v.src==='yt')handshake()}
+function mount(v){current=v;ytPos=0;ytState=-1;const p=$('player');p.replaceChildren();frame=document.createElement('iframe');frame.allow='autoplay; fullscreen; encrypted-media; picture-in-picture';frame.allowFullscreen=true;if(v.src==='yt'){frame.src=`https://www.youtube.com/embed/${v.vid}?enablejsapi=1&playsinline=1&rel=0&origin=${encodeURIComponent(location.origin)}`;$('playerStatus').innerHTML='<strong>YouTube</strong> · синхронизация включена'}else{frame.src=vkUrl(v.vid);{const [o,i]=v.vid.split('_');$('playerStatus').innerHTML='<strong>VK Видео</strong> · открытие синхронизировано · <a data-vk href="https://vk.com/video'+o+'_'+i+'" target="_blank" rel="noopener">Не играет? Открыть в VK</a>'}}p.append(frame);if(v.src==='yt')handshake()}
 function post(o){frame?.contentWindow?.postMessage(JSON.stringify(o),'*')}function command(fn,args){post({event:'command',func:fn,args:args||[]})}
 function publishState(s){if(!current)return;send({t:'state',src:current.src,vid:current.vid,playing:!!s.playing,pos:Number(s.pos)||0})}
 function choose(v){mount(v);publishState({playing:false,pos:0});switchScreen('player');toast(connected?'Видео отправлено участникам':'Видео открыто на этом устройстве')}
@@ -394,7 +438,7 @@ const fsX=document.createElement('button');fsX.type='button';fsX.className='pfs-
 function exitFs(){body.classList.remove('pfs')}fsBtn.onclick=()=>{hap('i');body.classList.toggle('pfs')};fsX.onclick=exitFs;
 const land=matchMedia('(orientation:landscape) and (max-height:520px) and (pointer:coarse)');const syncLand=()=>body.classList.toggle('land',land.matches);land.addEventListener?.('change',syncLand);syncLand();
 /* screens: history, BackButton, haptics */
-function onScreen(name){if(!goingBack&&name!==curScreen){hist.push(curScreen);if(hist.length>20)hist.shift()}curScreen=name;placeDock(name);if(name!=='player')exitFs();if(textFocused())document.activeElement.blur();try{tg?.BackButton?.[name==='feed'?'hide':'show']()}catch{}}
+function onScreen(name){if(!goingBack&&name!==curScreen){hist.push(curScreen);if(hist.length>20)hist.shift()}curScreen=name;body.dataset.screen=name;placeDock(name);if(name!=='player')exitFs();if(textFocused())document.activeElement.blur();try{tg?.BackButton?.[name==='feed'?'hide':'show']()}catch{}}
 function goBack(){if(body.classList.contains('pfs'))return exitFs();if(textFocused())return document.activeElement.blur();goingBack=true;switchScreen(hist.pop()||'feed');goingBack=false}
 document.querySelectorAll('.nav-btn').forEach(b=>b.addEventListener('click',()=>hap('i')));
 if(tg){try{tg.BackButton.onClick(goBack)}catch{}try{tg.disableVerticalSwipes?.()}catch{}try{tg.expand()}catch{}try{if(['ios','android'].includes(tg.platform)&&tg.isVersionAtLeast?.('8.0')&&!tg.isFullscreen)tg.requestFullscreen()}catch{}
@@ -405,7 +449,7 @@ setTimeout(()=>{if(!feedReady){feedReady=true;renderFeed()}},4000);
 const sv=(k,v)=>{try{localStorage.setItem(k,v)}catch{}},ld=k=>{try{return localStorage.getItem(k)}catch{return null}};
 const themeBtn=document.createElement('button');themeBtn.type='button';themeBtn.className='theme-btn';themeBtn.setAttribute('aria-label','Тема оформления');$('connection').before(themeBtn);
 function applyTheme(){const m=ld('wp-theme')||'dark';const th=m==='auto'?(tg?.colorScheme||(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark')):m;docEl.dataset.theme=th;const pop=docEl.dataset.style==='pop',c=pop?'#f3ead6':th==='light'?'#f4f5fa':'#0b0c12';try{tg?.setHeaderColor(c);tg?.setBackgroundColor(c);tg?.setBottomBarColor?.(pop?'#fffaf0':th==='light'?'#ffffff':'#12131a')}catch{}document.querySelector('meta[name=theme-color]').content=c;themeBtn.textContent={dark:'☾',light:'☀',auto:'◐'}[m]}
-themeBtn.onclick=()=>{const o=['dark','light','auto'],m=ld('wp-theme')||'dark';sv('wp-theme',o[(o.indexOf(m)+1)%3]);hap('i');applyTheme();toast({dark:'Тема: тёмная',light:'Тема: светлая',auto:'Тема: как в Telegram'}[ld('wp-theme')])};applyTheme();try{tg?.onEvent('themeChanged',applyTheme)}catch{}
+themeBtn.onclick=()=>{const o=['dark','light','auto'],m=ld('wp-theme')||'dark';sv('wp-theme',o[(o.indexOf(m)+1)%3]);hap('i');applyTheme();toast({dark:'Тема: тёмная',light:'Тема: светлая',auto:'Тема: как в Telegram'}[ld('wp-theme')])};applyTheme();try{tg?.onEvent('themeChanged',()=>applyStyle())}catch{}
 function sendEv(k,e,mid){if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({t:'ev',k,e:e||'',mid:mid||0}))}
 function fillText(tx,t){const i=t.indexOf(' ¦¦ ');if(t.startsWith('↪ ')&&i>0){const q=document.createElement('div');q.className='m-quote';q.textContent=t.slice(2,i);const b=document.createElement('div');b.textContent=t.slice(i+4);tx.append(q,b)}else tx.textContent=t}
 const EMO=['👍','❤️','😂','🔥','😮','👎','🤡','💩','🖕'],tray=document.createElement('div');tray.id='rtray';tray.hidden=true;let trayMid=0;
@@ -433,11 +477,82 @@ const vch=document.createElement('div');vch.className='vchips';$('voiceDock').pr
 function level(key,stream){let o=an.get(key);if(!o||o.stream!==stream){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const a=actx.createAnalyser();a.fftSize=256;actx.createMediaStreamSource(stream).connect(a);o={a,stream,buf:new Uint8Array(a.frequencyBinCount)};an.set(key,o)}catch{return 0}}o.a.getByteTimeDomainData(o.buf);let m=0;for(const v of o.buf)m=Math.max(m,Math.abs(v-128));return m}
 setInterval(()=>{if(!voiceActive){vch.replaceChildren();an.clear();return}actx?.resume?.().catch(()=>{});const list=[['me',$('name').value||'Я',localStream&&!micMuted?localStream:null]];voicePeers.forEach((pc,id)=>list.push([id,voiceNames.get(id)||'?',document.getElementById('audio-'+id)?.srcObject||null]));vch.replaceChildren(...list.map(([k,n,st])=>{const d=document.createElement('div');d.className='vchip'+(st&&level(k,st)>14?' sp':'');d.style.background=avColor(n);d.title=n;d.textContent=String(n).trim().slice(0,1).toUpperCase();return d}))},200);
 
+const PRESETS=[{id:'night',n:'Ночной',t:'dark',bg:'#0b0c12',ac:'#7d70ff'},{id:'pop',n:'Поп',t:'light',bg:'#f3ead6',ac:'#ffd23f'},{id:'sunset',n:'Закат',t:'dark',bg:'#150d11',ac:'#ff7a59'},{id:'ocean',n:'Океан',t:'dark',bg:'#07131c',ac:'#2fa8f0'},{id:'mint',n:'Мята',t:'dark',bg:'#08140f',ac:'#3fd69b'},{id:'sakura',n:'Сакура',t:'light',bg:'#fbf1f3',ac:'#d9467f'}];
+const sheet=document.createElement('div');sheet.id='presets';sheet.hidden=true;body.append(sheet);
+function buildSheet(){sheet.replaceChildren();const h=document.createElement('h4');h.textContent='Тема оформления';const g=document.createElement('div');g.className='pgrid';PRESETS.forEach(p=>{const b=document.createElement('button');b.type='button';b.className='pcard'+(docEl.dataset.style===p.id?' on':'');b.innerHTML='<i style="background:'+p.bg+'"><b style="background:'+p.ac+'"></b></i><span>'+p.n+'</span>';b.onclick=()=>{sv('wp-style',p.id);hap('i');applyStyle();sheet.hidden=true};g.append(b)});sheet.append(h,g)}
+function applyStyle(){const p=PRESETS.find(x=>x.id===ld('wp-style'))||PRESETS[1];docEl.dataset.style=p.id;docEl.dataset.theme=p.t;themeBtn.hidden=true;document.querySelector('meta[name=theme-color]').content=p.bg;try{tg?.setHeaderColor(p.bg);tg?.setBackgroundColor(p.bg);tg?.setBottomBarColor?.(p.bg)}catch{}}
 const styBtn=document.createElement('button');styBtn.type='button';styBtn.className='theme-btn';styBtn.setAttribute('aria-label','Стиль оформления');styBtn.textContent='🎨';themeBtn.before(styBtn);
-function applyStyle(){const st=ld('wp-style')||'pop';docEl.dataset.style=st;themeBtn.hidden=st==='pop';applyTheme()}
-styBtn.onclick=()=>{sv('wp-style',(ld('wp-style')||'pop')==='pop'?'night':'pop');hap('i');applyStyle();toast(ld('wp-style')==='night'?'Стиль: ночной':'Стиль: поп')};applyStyle();
+styBtn.onclick=()=>{buildSheet();sheet.hidden=!sheet.hidden;hap('i')};
+document.addEventListener('pointerdown',e=>{if(!sheet.hidden&&!sheet.contains(e.target)&&!styBtn.contains(e.target))sheet.hidden=true},true);
+body.dataset.screen='feed';applyStyle();
 
 function placeDock(name){const d=$('voiceDock');if(!d)return;if(name==='player'){comp.prepend(d);d.classList.add('in-compose')}else{body.append(d);d.classList.remove('in-compose')}}
 renderFeed();updateVoiceUI();authenticate().then(()=>{connect();loadFriends()}).catch(e=>toast(e.message));
+})();
+
+(()=>{const P={feed:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',player:'<path d="M7 4.8a1.5 1.5 0 0 1 2.25-1.3l10.2 6.9a1.9 1.9 0 0 1 0 3.2l-10.2 6.9A1.5 1.5 0 0 1 7 19.2z"/>',friends:'<path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20"/><circle cx="9.5" cy="7" r="3.5"/><path d="M17 11a3.5 3.5 0 0 0 0-7M21 20v-1.5a4 4 0 0 0-3-3.87"/>',messages:'<path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5a7.5 7.5 0 1 1 17.5-3Z"/><path d="M8 10h8M8 14h5"/>'};document.querySelectorAll('.nav-btn').forEach(b=>{const i=b.querySelector('i'),k=b.dataset.screen;if(i&&P[k]){i.innerHTML='<svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true">'+P[k]+'</svg>'}})})();
+/* ===== Universal button icon layer ===== */
+(()=>{
+ const paths={
+  invite:'<path d="M12 16V4m-4 4 4-4 4 4"/><path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
+  search:'<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/>',
+  add:'<path d="M12 5v14M5 12h14"/>',
+  video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>',
+  youtube:'<rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/>',
+  vk:'<path d="M4 8c1.2 5.3 4.1 8 8 8h1v-3c2 .2 3.2 1.2 4.2 3H21c-.8-2.2-2.1-3.7-4.1-4.5 1.8-1 3-2.5 3.6-4.5h-3.1c-.6 1.8-1.7 3-3.4 3.4V7H11v5.5C8.9 11.8 7.5 10.3 7 8z"/>',
+  send:'<path d="m21 3-7.2 18-3.9-7.9L2 9.2 21 3Z"/><path d="M21 3 9.9 13.1"/>',
+  users:'<path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20"/><circle cx="9.5" cy="7" r="3.5"/><path d="M17 11a3.5 3.5 0 0 0 0-7M21 20v-1.5a4 4 0 0 0-3-3.87"/>',
+  message:'<path d="M20.5 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5a7.5 7.5 0 1 1 17.5-3Z"/><path d="M8 10h8M8 14h5"/>',
+  check:'<path d="m5 12 4 4L19 6"/>',
+  remove:'<path d="M5 7h14M10 11v6m4-6v6M7 7l1 14h8l1-14M9 7V4h6v3"/>',
+  mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/>',
+  micOff:'<path d="m3 3 18 18M9 9v3a3 3 0 0 0 5.1 2.1M15 9V6a3 3 0 0 0-5.8-1M5 11a7 7 0 0 0 12 4.9M19 11a7 7 0 0 1-.5 2.6M12 18v3m-4 0h8"/>',
+  close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  fullscreen:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>',
+  moon:'<path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/>',
+  palette:'<path d="M12 3a9 9 0 1 0 0 18h1.2a2 2 0 0 0 1.5-3.3 1.8 1.8 0 0 1 1.4-3h1.4A4.5 4.5 0 0 0 22 10.2C22 6.2 17.5 3 12 3Z"/><circle cx="7.5" cy="10" r="1"/><circle cx="10" cy="6.8" r="1"/><circle cx="15" cy="7" r="1"/>',
+  emoji:'<circle cx="12" cy="12" r="9"/><path d="M8 14s1.3 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
+  reply:'<path d="m9 14-5-5 5-5"/><path d="M4 9h9a7 7 0 0 1 7 7v3"/>',
+  link:'<path d="M10 13a5 5 0 0 0 7.1 0l3-3A5 5 0 0 0 13 2.9l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.7-1.7"/>',
+  play:'<path d="M7 4.8a1.5 1.5 0 0 1 2.25-1.3l10.2 6.9a1.9 1.9 0 0 1 0 3.2l-10.2 6.9A1.5 1.5 0 0 1 7 19.2z"/>',
+  filter:'<path d="M4 6h16M7 12h10m-7 6h4"/>',
+  sparkle:'<path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/>'
+ };
+ const svg=(key)=>{const n=document.createElementNS('http://www.w3.org/2000/svg','svg');n.setAttribute('viewBox','0 0 24 24');n.setAttribute('class','btn-ico');n.setAttribute('aria-hidden','true');n.innerHTML=paths[key]||paths.sparkle;return n};
+ function keyFor(b){const id=b.id||'',t=(b.textContent||'').trim().toLowerCase(),a=(b.getAttribute('aria-label')||'').toLowerCase();
+  if(id==='invite'||id==='invite2'||t.includes('приглас'))return 'invite';
+  if(id==='search-yt'||id==='filter-yt'||t==='youtube')return 'youtube';
+  if(id==='search-vk'||id==='filter-vk'||t.includes('vk видео'))return 'vk';
+  if(id==='videoSearch'||id==='peopleSearch'||t==='найти')return 'search';
+  if(id==='add'||id==='roomAdd'||t.includes('добавить'))return 'add';
+  if(id==='filter-all'||t.includes('все видео'))return 'filter';
+  if(id==='pickVideo'||t.includes('выбрать видео'))return 'video';
+  if(id==='send'||id==='playerSend'||id==='dmSend'||t==='↑'||a.includes('отправить'))return 'send';
+  if(id==='voiceJoin'||t==='голос'||a.includes('войти в голос'))return 'mic';
+  if(id==='voiceMute'||a.includes('микрофон'))return (b.dataset.muted==='1'||t.includes('🔇'))?'micOff':'mic';
+  if(id==='voiceLeave'||a.includes('выйти из голоса'))return 'close';
+  if(t==='принять'||t==='добавить'||t==='добавить в друзья')return 'check';
+  if(t==='написать')return 'message';
+  if(t==='убрать')return 'remove';
+  if(a.includes('на весь экран'))return 'fullscreen';
+  if(a.includes('выйти из полноэкранного'))return 'close';
+  if(a.includes('реакц'))return 'emoji';
+  if(a.includes('отменить ответ'))return 'close';
+  if(a.includes('тема оформления'))return 'moon';
+  if(a.includes('стиль оформления'))return 'palette';
+  if(b.classList.contains('watch-btn'))return 'add';
+  return null;
+ }
+ function decorate(b){if(!(b instanceof HTMLButtonElement)||b.dataset.iconDone==='1'||b.closest('#rtray'))return;if(b.querySelector('.btn-ico')){b.dataset.iconDone='1';return}const key=keyFor(b);if(!key)return;
+  const icon=svg(key);b.dataset.iconDone='1';
+  if(b.classList.contains('nav-btn')){const slot=b.querySelector('i');if(slot){slot.replaceChildren(icon);return}}
+  if(['send','close','micOff','mic','fullscreen','emoji','moon','palette'].includes(key)&&(!b.textContent.trim().match(/[А-Яа-яA-Za-z]/)||['send','playerSend','dmSend','voiceMute','voiceLeave'].includes(b.id))){b.replaceChildren(icon);b.classList.add('icon-only');return}
+  if(b.classList.contains('theme-btn')||b.classList.contains('pfs-exit')){b.replaceChildren(icon);b.classList.add('icon-only');return}
+  b.prepend(icon);
+ }
+ function scan(root){if(root.matches?.('button'))decorate(root);root.querySelectorAll?.('button').forEach(decorate)}
+ scan(document);
+ new MutationObserver(ms=>ms.forEach(m=>{m.addedNodes.forEach(n=>{if(n.nodeType===1)scan(n)});if(m.type==='characterData'||m.type==='childList'){const b=m.target.nodeType===1?m.target.closest?.('button'):m.target.parentElement?.closest?.('button');if(b&&b.dataset.iconDone==='1'&&!b.querySelector('.btn-ico')&&!b.closest('#rtray')){b.dataset.iconDone='0';decorate(b)}}})).observe(document.body,{childList:true,subtree:true,characterData:true});
 })();
 </script></body></html>
