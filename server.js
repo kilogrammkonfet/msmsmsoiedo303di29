@@ -53,6 +53,7 @@ const fetchT = (u, ms = 5000) => fetch(u, { signal: AbortSignal.timeout(ms) });
 async function resolveMeta(src, vid) {
   const meta = { title: src === 'vk' ? 'Видео VK' : 'Видео с YouTube', thumbnail: safeThumb(src, vid, '') };
   try {
+    if (src === 'vk') { const c = vkMetaCache.get(vkKey(vid)); if (c && c.exp > Date.now()) { meta.title = c.title; const t = safeThumb('vk', vid, c.thumbnail); if (t) meta.thumbnail = t; return meta; } }
     if (src === 'yt') {
       const r = await fetchT('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + vid));
       if (r.ok) { const d = await r.json(); if (d.title) meta.title = clean(d.title, 180); }
@@ -66,6 +67,16 @@ async function resolveMeta(src, vid) {
         meta.thumbnail = safeThumb('vk', vid, best);
       }
     } else {
+      try {
+        const it = await vkApiVideo(vid);
+        if (it.title) {
+          meta.title = clean(it.title, 180);
+          const imgs = (it.image || it.thumbs || []).slice().sort((a, b) => (b.width || 0) - (a.width || 0));
+          const th = safeThumb('vk', vid, (imgs[0] && imgs[0].url) || (it.first_frame && it.first_frame[0] && it.first_frame[0].url) || '');
+          if (th) meta.thumbnail = th;
+          return meta;
+        }
+      } catch (e) { if (VK_SEARCH_DEBUG) console.log('[meta] api не сработал, пробуем yt-dlp:', e.message); }
       const d = JSON.parse(await ytdlp(['--no-playlist', '--skip-download', '--dump-json', vkPageUrl(vid)], 20000));
       if (d.title) meta.title = clean(d.title, 180);
       const th = safeThumb('vk', vid, d.thumbnail); if (th) meta.thumbnail = th;
@@ -170,7 +181,14 @@ async function vkAnonToken(force) {
 }
 function vkParseCatalog(resp) {
   const byId = new Map();
-  for (const v of (resp.videos || [])) if (v && v.id != null && v.owner_id != null) byId.set(v.owner_id + '_' + v.id, v);
+  const addV = v => {
+    if (!v) return; const x = v.video || v; let key = '';
+    if (x.owner_id != null && x.id != null && !String(x.id).includes('_')) key = x.owner_id + '_' + x.id;
+    else if (typeof x.id === 'string' && /^-?\d+_\d+/.test(x.id)) key = x.id.split('_').slice(0, 2).join('_');
+    if (key) byId.set(key, x);
+  };
+  for (const v of (resp.videos || [])) addV(v);
+  for (const v of (resp.catalog_videos || [])) addV(v);
   const owners = new Map();
   for (const g of (resp.groups || [])) owners.set(-Math.abs(g.id), g.name);
   for (const u of (resp.profiles || [])) owners.set(u.id, ((u.first_name || '') + ' ' + (u.last_name || '')).trim());
@@ -188,14 +206,49 @@ function vkParseCatalog(resp) {
   // Если блоков нет, но массив videos есть, берём его как есть
   if (!seen.size) for (const id of byId.keys()) if (!seen.has(id)) { seen.add(id); main.push(id); }
   return [...main, ...clips].slice(0, 18).map(id => {
-    const v = byId.get(id) || {};
+    const v = byId.get(id.split('_').slice(0, 2).join('_')) || {};
     const imgs = (v.image || v.thumbs || []).slice().sort((a, b) => (b.width || 0) - (a.width || 0));
     const th = (imgs[0] && imgs[0].url) || (v.first_frame && v.first_frame[0] && v.first_frame[0].url) || v.photo_800 || v.photo_640 || v.photo_320 || '';
     const thumbOk = safeThumb('vk', id, th);
     if (VK_SEARCH_DEBUG && th && !thumbOk) { let h = ''; try { h = new URL(th).hostname; } catch {} console.log('[vk-search] обложка отклонена, хост:', h || th.slice(0, 80)); }
-    if (VK_SEARCH_DEBUG && !th && byId.has(id)) console.log('[vk-search] у видео нет обложки, поля:', Object.keys(v).join(','));
+    if (VK_SEARCH_DEBUG && !th && byId.has(id.split('_').slice(0, 2).join('_'))) console.log('[vk-search] у видео нет обложки, поля:', Object.keys(v).join(','));
     return { src: 'vk', vid: id, title: clean(v.title, 180) || 'Видео VK', description: clean(v.description, 300), thumbnail: thumbOk, channel: clean(owners.get(Number(id.split('_')[0])) || 'VK Видео', 80) };
   });
+}
+// Кэш названий/обложек из поиска: добавление видео в комнату не должно ждать yt-dlp
+const vkMetaCache = new Map();
+const vkKey = vid => String(vid).split('_').slice(0, 2).join('_');
+function vkCacheItems(items) {
+  const exp = Date.now() + 3600e3;
+  if (vkMetaCache.size > 2000) for (const [k, v] of vkMetaCache) if (v.exp < Date.now()) vkMetaCache.delete(k);
+  for (const it of items) if (it.title && it.title !== 'Видео VK') vkMetaCache.set(vkKey(it.vid), { title: it.title, thumbnail: it.thumbnail || '', exp });
+}
+// Быстрое получение данных видео через API сайта (анонимный токен), вместо запуска yt-dlp
+async function vkApiVideo(vid, retried) {
+  const [o, i, h] = String(vid).split('_');
+  const token = await vkAnonToken(!!retried);
+  const body = new URLSearchParams({ videos: o + '_' + i + (h ? '_' + h : ''), access_token: token });
+  const r = await fetch(`https://api.vkvideo.ru/method/video.getByIds?v=5.289&client_id=${VK_WEB_CLIENT_ID}`, {
+    method: 'POST', headers: { ...VK_WEB_HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(8000),
+  });
+  const d = await r.json();
+  if (d.error) {
+    if (!retried && (d.error.error_code === 5 || /token/i.test(d.error.error_msg || ''))) return vkApiVideo(vid, true);
+    throw new Error('VK API: ' + clean(d.error.error_msg, 120));
+  }
+  const resp = d.response;
+  const item = Array.isArray(resp) ? resp[0] : (resp && resp.items ? resp.items[0] : null);
+  if (VK_SEARCH_DEBUG) console.log('[vk-api] video.getByIds', vid, '->', item ? 'поля: ' + Object.keys(item).join(',') + (item.files ? ' | files: ' + Object.keys(item.files).join(',') : ' | files: нет') : 'пусто');
+  if (!item) throw new Error('VK не вернул видео');
+  return item;
+}
+async function vkApiDirectUrl(vid) {
+  const item = await vkApiVideo(vid);
+  const f = item.files || {};
+  const mp4 = Object.keys(f).map(k => { const m = k.match(/^mp4_(\d+)$/); return m ? { h: Number(m[1]), u: f[k] } : null; })
+    .filter(x => x && typeof x.u === 'string' && streamHostOk(x.u)).sort((a, b) => b.h - a.h);
+  if (!mp4.length) throw new Error('в ответе API нет mp4-ссылок');
+  return (mp4.find(x => x.h <= 1080) || mp4[0]).u;
 }
 async function vkApiGuestSearch(term, retried) {
   const token = await vkAnonToken(!!retried);
@@ -209,7 +262,12 @@ async function vkApiGuestSearch(term, retried) {
     throw new Error('VK API: ' + clean(d.error.error_msg, 120));
   }
   const items = vkParseCatalog(d.response || {});
-  if (VK_SEARCH_DEBUG) console.log('[vk-search] parsed items =', items.length, 'withTitle =', items.filter(x => x.title !== 'Видео VK').length, 'videosInResp =', ((d.response || {}).videos || []).length);
+  if (VK_SEARCH_DEBUG) {
+    const rr = d.response || {}, cv = rr.catalog_videos || [];
+    console.log('[vk-search] parsed items =', items.length, 'withTitle =', items.filter(x => x.title !== 'Видео VK').length, 'withThumb =', items.filter(x => x.thumbnail).length, 'videos =', (rr.videos || []).length, 'catalog_videos =', cv.length);
+    if (cv[0]) console.log('[vk-search] catalog_videos[0] поля:', Object.keys(cv[0].video || cv[0]).join(','));
+  }
+  vkCacheItems(items);
   return items;
 }
 async function vkGuestSearch(term) {
@@ -252,8 +310,12 @@ async function resolveDirect(vid) {
   const c = direct.get(vid); if (c && c.exp > Date.now()) return c.url;
   if (inflight.has(vid)) return inflight.get(vid);
   const pr = (async () => {
-    const out = await ytdlp(['--no-playlist', '-f', 'best[protocol^=http][ext=mp4]/best[protocol^=http]/best', '-g', vkPageUrl(vid)]);
-    const url = out.split('\n').map(s => s.trim()).find(Boolean);
+    let url = '';
+    try { url = await vkApiDirectUrl(vid); } catch (e) { if (VK_SEARCH_DEBUG) console.log('[stream] API-путь не сработал:', e.message, '— запускаю yt-dlp'); }
+    if (!url) {
+      const out = await ytdlp(['--no-playlist', '-f', 'best[protocol^=http][ext=mp4]/best[protocol^=http]/best', '-g', vkPageUrl(vid)]);
+      url = out.split('\n').map(s => s.trim()).find(Boolean);
+    }
     if (!url || !streamHostOk(url)) throw new Error('Не удалось получить ссылку на видео');
     if (/\.m3u8(\?|$)/i.test(url)) throw new Error('Для этого видео доступен только HLS-поток');
     if (direct.size > 300) for (const [k, v] of direct) if (v.exp < Date.now()) direct.delete(k);
