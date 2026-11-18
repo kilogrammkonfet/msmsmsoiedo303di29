@@ -100,10 +100,31 @@ function ytdlp(args, ms = 25000) {
     const a = ['--no-warnings', '--socket-timeout', '10', ...(YTDLP_COOKIES ? ['--cookies', YTDLP_COOKIES] : []), ...args];
     execFile(YTDLP, a, { timeout: ms, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
       ytActive--;
-      if (err) return reject(new Error(clean(stderr || err.message, 300) || 'yt-dlp: ошибка'));
+      if (err) {
+        if (/unable to extract|unsupported url|extractor error|cannot parse|http error 4\d\d|sign in|confirm you/i.test(String(stderr))) maybeUpdateYtdlp('сбой извлечения');
+        return reject(new Error(clean(stderr || err.message, 300) || 'yt-dlp: ошибка'));
+      }
       resolve(String(stdout));
     });
   });
+}
+// ===== Автообновление yt-dlp (бинарник обновляет сам себя): при старте, раз в 6 часов и после сбоя =====
+// Отключить: YTDLP_AUTOUPDATE=0
+const YTDLP_AUTOUPDATE = process.env.YTDLP_AUTOUPDATE !== '0';
+let ytUpdating = false, ytLastUpdate = 0;
+function maybeUpdateYtdlp(reason, force) {
+  if (!YTDLP_AUTOUPDATE || ytUpdating) return;
+  if (!force && Date.now() - ytLastUpdate < 3600e3) return; // после сбоя не чаще раза в час
+  ytUpdating = true; ytLastUpdate = Date.now();
+  execFile(YTDLP, ['-U'], { timeout: 120000 }, (err, out, errOut) => {
+    ytUpdating = false;
+    const msg = String((out || '') + ' ' + (errOut || '')).replace(/\s+/g, ' ').trim().slice(0, 300);
+    console.log('[yt-dlp update] (' + reason + ')', err ? 'ошибка: ' + String(err.message).slice(0, 160) + ' |' : '', msg);
+  });
+}
+if (YTDLP_AUTOUPDATE) {
+  setTimeout(() => maybeUpdateYtdlp('старт', true), 20000);
+  setInterval(() => maybeUpdateYtdlp('по расписанию', true), 6 * 3600e3);
 }
 // Самотест воспроизведения VK: задайте YTDLP_SELFTEST=1, результат появится в логах при старте.
 if (process.env.YTDLP_SELFTEST === '1') {
