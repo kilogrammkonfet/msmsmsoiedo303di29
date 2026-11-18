@@ -94,6 +94,70 @@ function ytdlp(args, ms = 25000) {
     });
   });
 }
+// ===== Поиск VK Видео без токена (как гость). Если задан VK_ACCESS_TOKEN, используется официальный API =====
+// Отладка: задайте VK_SEARCH_DEBUG=1, в логах Render появятся статусы ответов VK.
+const VK_SEARCH_DEBUG = process.env.VK_SEARCH_DEBUG === '1';
+function vkUnescape(t) {
+  return String(t || '')
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\\//g, '/')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#039;|&apos;/g, "'");
+}
+function vkParseSearchHtml(html) {
+  const text = String(html || '');
+  const hits = [];
+  const re = /video(-?\d{1,12})_(\d{1,12})/g;
+  let m;
+  while ((m = re.exec(text))) hits.push({ vid: m[1] + '_' + m[2], at: m.index, end: m.index + m[0].length });
+  const items = [], seen = new Set();
+  for (let k = 0; k < hits.length && items.length < 18; k++) {
+    const h = hits[k];
+    if (seen.has(h.vid)) continue;
+    seen.add(h.vid);
+    // Окно ограничено соседними другими видео, чтобы не подхватить чужое название/обложку
+    let prev = k - 1; while (prev >= 0 && hits[prev].vid === h.vid) prev--;
+    let next = k + 1; while (next < hits.length && hits[next].vid === h.vid) next++;
+    const start = Math.max(prev >= 0 ? hits[prev].end : 0, h.at - 400);
+    const stop = Math.min(next < hits.length ? hits[next].at : text.length, h.at + 1400);
+    const win = text.slice(start, stop);
+    let title = '';
+    const tm = win.match(/(?:title|alt|aria-label)=["']([^"']{2,200})["']/i)
+      || win.match(/["']title["']\s*:\s*["']((?:[^"'\\]|\\.){2,200})["']/i);
+    if (tm) title = clean(vkUnescape(tm[1]), 180);
+    const th = win.match(/https?:\\?\/\\?\/[^"'\s<>\\]*?(?:userapi\.com|vkuser\.net|vkvideo\.ru)[^"'\s<>]*?\.(?:jpg|jpeg|png|webp)[^"'\s<>]*/i);
+    const thumb = th ? safeThumb('vk', h.vid, vkUnescape(th[0])) : '';
+    items.push({ src: 'vk', vid: h.vid, title: title || 'Видео VK', description: '', thumbnail: thumb, channel: 'VK Видео' });
+  }
+  return items;
+}
+async function vkGuestSearch(term) {
+  const q = encodeURIComponent(term);
+  const targets = [
+    `https://m.vk.com/video?q=${q}`,
+    `https://vkvideo.ru/?q=${q}`,
+    `https://vk.com/video?q=${q}`,
+  ];
+  const headers = { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.5' };
+  let blocked = false;
+  for (const u of targets) {
+    try {
+      const r = await fetch(u, { headers, redirect: 'follow', signal: AbortSignal.timeout(8000) });
+      const html = await r.text();
+      if (VK_SEARCH_DEBUG) console.log('[vk-search]', u, '->', r.status, r.url, 'len=' + html.length);
+      if (r.status === 429 || r.status === 403 || /captcha|капч/i.test(html.slice(0, 5000))) blocked = true;
+      const items = vkParseSearchHtml(html);
+      if (items.length) return items;
+    } catch (e) {
+      if (VK_SEARCH_DEBUG) console.log('[vk-search]', u, 'error', e.message);
+    }
+  }
+  const err = new Error(blocked
+    ? 'VK временно ограничил поиск с сервера (капча). Вставьте ссылку на видео VK или попробуйте позже.'
+    : 'Поиск VK без входа сейчас недоступен. Вставьте ссылку на видео VK в поле выше.');
+  throw err;
+}
 function vkPageUrl(vid) { const [o, i, h] = vid.split('_'); return h ? `https://vk.com/video_ext.php?oid=${o}&id=${i}&hash=${h}` : `https://vk.com/video${o}_${i}`; }
 function streamHostOk(u) { try { const x = new URL(u); if (x.protocol !== 'https:') return false; const h = x.hostname.toLowerCase(); return STREAM_HOSTS.some(d => h === d || h.endsWith('.' + d)); } catch { return false; } }
 const direct = new Map(), inflight = new Map();
@@ -247,7 +311,7 @@ const server=http.createServer(async(req,res)=>{
         return json(res,200,{items:(d.items||[]).map(x=>({src:'yt',vid:x.id.videoId,title:x.snippet.title,description:x.snippet.description,thumbnail:safeThumb('yt',x.id.videoId,''),channel:x.snippet.channelTitle}))});
       }
       if(provider==='vk'){
-        if(!VK_ACCESS_TOKEN)return json(res,503,{error:'Поиск VK Видео не настроен. Добавьте VK_ACCESS_TOKEN в .env'});
+        if(!VK_ACCESS_TOKEN){try{return json(res,200,{items:await vkGuestSearch(term)})}catch(e){return json(res,503,{error:e.message})}}
         const api=new URL('https://api.vk.com/method/video.search');for(const [k,v] of Object.entries({q:term,count:18,sort:2,adult:0,access_token:VK_ACCESS_TOKEN,v:'5.199'}))api.searchParams.set(k,String(v));const r=await fetchT(api);const d=await r.json();if(d.error)return json(res,502,{error:d.error.error_msg||'Ошибка VK API'});
         return json(res,200,{items:(d.response?.items||[]).map(x=>({src:'vk',vid:`${x.owner_id}_${x.id}`,title:x.title||'Видео VK',description:x.description||'',thumbnail:safeThumb('vk',`${x.owner_id}_${x.id}`,(x.image||[]).slice().sort((a,b)=>(b.width||0)-(a.width||0))[0]?.url||x.first_frame?.[0]?.url),channel:x.owner?.name||'VK Видео'}))});
       }
