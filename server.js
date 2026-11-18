@@ -38,7 +38,7 @@ const now = () => Date.now();
 const clean = (v,n=200) => String(v ?? '').trim().slice(0,n);
 const json = (res,status,data) => { res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'}); res.end(JSON.stringify(data)); };
 const readBody = req => new Promise((resolve,reject)=>{let raw='';req.on('data',c=>{raw+=c;if(raw.length>100_000)req.destroy()});req.on('end',()=>{try{resolve(raw?JSON.parse(raw):{})}catch{reject(new Error('Некорректный JSON'))}});req.on('error',reject)});
-const THUMB_HOSTS = ['userapi.com', 'vk.com', 'vk.ru', 'vkuser.net', 'vkvideo.ru'];
+const THUMB_HOSTS = ['userapi.com', 'vk.com', 'vk.ru', 'vkuser.net', 'vkvideo.ru', 'okcdn.ru', 'mycdn.me', 'vk-cdn.net', 'vkuserphoto.ru'];
 // Обложку определяет сервер: YouTube строится только из ID, VK принимается только с доменов VK по https.
 function safeThumb(src, vid, url) {
   if (src === 'yt') return /^[\w-]{11}$/.test(vid) ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : '';
@@ -191,7 +191,10 @@ function vkParseCatalog(resp) {
     const v = byId.get(id) || {};
     const imgs = (v.image || v.thumbs || []).slice().sort((a, b) => (b.width || 0) - (a.width || 0));
     const th = (imgs[0] && imgs[0].url) || (v.first_frame && v.first_frame[0] && v.first_frame[0].url) || v.photo_800 || v.photo_640 || v.photo_320 || '';
-    return { src: 'vk', vid: id, title: clean(v.title, 180) || 'Видео VK', description: clean(v.description, 300), thumbnail: safeThumb('vk', id, th), channel: clean(owners.get(Number(id.split('_')[0])) || 'VK Видео', 80) };
+    const thumbOk = safeThumb('vk', id, th);
+    if (VK_SEARCH_DEBUG && th && !thumbOk) { let h = ''; try { h = new URL(th).hostname; } catch {} console.log('[vk-search] обложка отклонена, хост:', h || th.slice(0, 80)); }
+    if (VK_SEARCH_DEBUG && !th && byId.has(id)) console.log('[vk-search] у видео нет обложки, поля:', Object.keys(v).join(','));
+    return { src: 'vk', vid: id, title: clean(v.title, 180) || 'Видео VK', description: clean(v.description, 300), thumbnail: thumbOk, channel: clean(owners.get(Number(id.split('_')[0])) || 'VK Видео', 80) };
   });
 }
 async function vkApiGuestSearch(term, retried) {
@@ -375,7 +378,7 @@ const server=http.createServer(async(req,res)=>{
     if(url.pathname==='/api/stream-url'&&req.method==='GET'){
       const u=requireUser(req,res);if(!u)return;const source=url.searchParams.get('source'),id=clean(url.searchParams.get('id'),60);
       if(source!=='vk'||!VKID_RE.test(id))return json(res,400,{error:'Некорректное видео'});
-      try{await resolveDirect(id)}catch(e){return json(res,502,{error:e.message})}
+      try{await resolveDirect(id)}catch(e){console.log('[stream] не удалось получить ссылку для',id,'->',e.message);return json(res,502,{error:e.message})}
       const t=sign({k:'stream',v:id,exp:Date.now()+6*3600*1000});return json(res,200,{url:'/stream?t='+encodeURIComponent(t)});
     }
     if(url.pathname==='/api/video-info'&&req.method==='GET'){
