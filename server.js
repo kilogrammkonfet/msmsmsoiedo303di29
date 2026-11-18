@@ -94,6 +94,15 @@ function ytdlp(args, ms = 25000) {
     });
   });
 }
+// Самотест воспроизведения VK: задайте YTDLP_SELFTEST=1, результат появится в логах при старте.
+if (process.env.YTDLP_SELFTEST === '1') {
+  setTimeout(() => {
+    const u = process.env.YTDLP_SELFTEST_URL || 'https://vkvideo.ru/video-228512875_456239081';
+    ytdlp(['--no-playlist', '-f', 'best[protocol^=http][ext=mp4]/best[protocol^=http]/best', '-g', u], 40000)
+      .then(o => { const first = String(o).split('\n').map(x => x.trim()).find(Boolean) || ''; let host = ''; try { host = new URL(first).hostname; } catch {} console.log('[selftest] OK, ссылка получена, хост:', host || '(не распознан)', 'hls=' + /\.m3u8/i.test(first)); })
+      .catch(e => console.log('[selftest] ОШИБКА yt-dlp:', e.message));
+  }, 3000);
+}
 // ===== Поиск VK Видео без токена (как гость). Если задан VK_ACCESS_TOKEN, используется официальный API =====
 // Отладка: задайте VK_SEARCH_DEBUG=1, в логах Render появятся статусы ответов VK.
 const VK_SEARCH_DEBUG = process.env.VK_SEARCH_DEBUG === '1';
