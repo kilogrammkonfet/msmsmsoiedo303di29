@@ -5,6 +5,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { WebSocketServer, WebSocket } = require('ws');
+const { execFile } = require('child_process');
+const { Readable } = require('stream');
 
 const PORT = Number(process.env.PORT || 3000);
 const BOT_TOKEN = process.env.BOT_TOKEN || '';
@@ -63,9 +65,72 @@ async function resolveMeta(src, vid) {
         const best = (x.image || []).slice().sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url || x.first_frame?.[0]?.url;
         meta.thumbnail = safeThumb('vk', vid, best);
       }
+    } else {
+      const d = JSON.parse(await ytdlp(['--no-playlist', '--skip-download', '--dump-json', vkPageUrl(vid)], 20000));
+      if (d.title) meta.title = clean(d.title, 180);
+      const th = safeThumb('vk', vid, d.thumbnail); if (th) meta.thumbnail = th;
     }
   } catch {}
   return meta;
+}
+// ===== Прямое воспроизведение VK (как в Rave): yt-dlp достаёт ссылку, сервер отдаёт поток =====
+const YTDLP = process.env.YTDLP_PATH || 'yt-dlp';
+const YTDLP_COOKIES = process.env.YTDLP_COOKIES || '';
+const MAX_STREAMS = Number(process.env.MAX_STREAMS || 20);
+const STREAM_HOSTS = ['userapi.com', 'vkuser.net', 'vk.com', 'vk.ru', 'vkvideo.ru', 'mycdn.me', 'okcdn.ru', 'vk-cdn.net'];
+const VKID_RE = /^-?\d+_\d+(?:_\w{6,24})?$/;
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+execFile(YTDLP, ['--version'], (e, o) => console.log(e ? 'yt-dlp не найден: прямое воспроизведение VK и поиск YouTube без ключа отключены (установите yt-dlp или задайте YTDLP_PATH)' : 'yt-dlp ' + String(o).trim()));
+let ytActive = 0;
+function ytdlp(args, ms = 25000) {
+  return new Promise((resolve, reject) => {
+    if (ytActive >= 4) return reject(new Error('Сервер занят, попробуйте через пару секунд'));
+    ytActive++;
+    const a = ['--no-warnings', '--socket-timeout', '10', ...(YTDLP_COOKIES ? ['--cookies', YTDLP_COOKIES] : []), ...args];
+    execFile(YTDLP, a, { timeout: ms, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      ytActive--;
+      if (err) return reject(new Error(clean(stderr || err.message, 300) || 'yt-dlp: ошибка'));
+      resolve(String(stdout));
+    });
+  });
+}
+function vkPageUrl(vid) { const [o, i, h] = vid.split('_'); return h ? `https://vk.com/video_ext.php?oid=${o}&id=${i}&hash=${h}` : `https://vk.com/video${o}_${i}`; }
+function streamHostOk(u) { try { const x = new URL(u); if (x.protocol !== 'https:') return false; const h = x.hostname.toLowerCase(); return STREAM_HOSTS.some(d => h === d || h.endsWith('.' + d)); } catch { return false; } }
+const direct = new Map(), inflight = new Map();
+async function resolveDirect(vid) {
+  const c = direct.get(vid); if (c && c.exp > Date.now()) return c.url;
+  if (inflight.has(vid)) return inflight.get(vid);
+  const pr = (async () => {
+    const out = await ytdlp(['--no-playlist', '-f', 'best[protocol^=http][ext=mp4]/best[protocol^=http]/best', '-g', vkPageUrl(vid)]);
+    const url = out.split('\n').map(s => s.trim()).find(Boolean);
+    if (!url || !streamHostOk(url)) throw new Error('Не удалось получить ссылку на видео');
+    if (/\.m3u8(\?|$)/i.test(url)) throw new Error('Для этого видео доступен только HLS-поток');
+    if (direct.size > 300) for (const [k, v] of direct) if (v.exp < Date.now()) direct.delete(k);
+    direct.set(vid, { url, exp: Date.now() + 25 * 60 * 1000 });
+    return url;
+  })().finally(() => inflight.delete(vid));
+  inflight.set(vid, pr);
+  return pr;
+}
+let activeStreams = 0;
+async function handleStream(req, res, url) {
+  const t = authToken(url.searchParams.get('t') || '');
+  if (!t || t.k !== 'stream' || !VKID_RE.test(String(t.v || ''))) return json(res, 403, { error: 'Нет доступа' });
+  if (activeStreams >= MAX_STREAMS) return json(res, 503, { error: 'Сервер занят, попробуйте позже' });
+  let target; try { target = await resolveDirect(t.v); } catch (e) { return json(res, 502, { error: e.message }); }
+  const ac = new AbortController(); activeStreams++; let done = false;
+  const fin = () => { if (!done) { done = true; activeStreams--; ac.abort(); } };
+  res.on('close', fin);
+  try {
+    const h = { 'user-agent': UA, referer: 'https://vk.com/' }; if (req.headers.range) h.range = req.headers.range;
+    const r = await fetch(target, { headers: h, signal: ac.signal });
+    if (r.status === 403 || r.status === 404 || r.status === 410) direct.delete(t.v);
+    if (!r.ok) { fin(); return json(res, 502, { error: 'Источник недоступен' }); }
+    const out = { 'content-type': r.headers.get('content-type') || 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+    for (const k of ['content-length', 'content-range']) if (r.headers.get(k)) out[k] = r.headers.get(k);
+    res.writeHead(r.status, out);
+    Readable.fromWeb(r.body).on('error', fin).pipe(res);
+  } catch { fin(); if (!res.headersSent) json(res, 502, { error: 'Ошибка потока' }); else res.end(); }
 }
 function verifyTelegram(initData) {
   if (!BOT_TOKEN || !initData) return null;
@@ -79,7 +144,7 @@ function verifyTelegram(initData) {
 }
 function sign(payload){const body=Buffer.from(JSON.stringify(payload)).toString('base64url');const sig=crypto.createHmac('sha256',SESSION_SECRET).update(body).digest('base64url');return `${body}.${sig}`;}
 function authToken(token){if(!token)return null;const [body,sig]=token.split('.');if(!body||!sig)return null;const expected=crypto.createHmac('sha256',SESSION_SECRET).update(body).digest('base64url');const a=Buffer.from(sig),b=Buffer.from(expected);if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return null;try{const p=JSON.parse(Buffer.from(body,'base64url').toString());return p.exp>Date.now()?p:null}catch{return null}}
-function bearer(req){return authToken((req.headers.authorization||'').replace(/^Bearer\s+/i,''));}
+function bearer(req){const p=authToken((req.headers.authorization||'').replace(/^Bearer\s+/i,''));return p&&p.id?p:null;}
 function requireUser(req,res){const s=bearer(req);if(!s){json(res,401,{error:'Требуется авторизация'});return null;}const u=one('SELECT * FROM users WHERE id=?',s.id);if(!u){json(res,401,{error:'Пользователь не найден'});return null;}return u;}
 function ensureUser(id,name,username='',photo=''){q(`INSERT INTO users(id,name,username,photo,created_at,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, username=COALESCE(NULLIF(excluded.username,''),users.username), photo=COALESCE(NULLIF(excluded.photo,''),users.photo),last_seen=excluded.last_seen`,id,clean(name,50)||'Участник',clean(username,50),clean(photo,500),now(),now());return one('SELECT * FROM users WHERE id=?',id);}
 function pair(a,b){return [a,b].sort();}
@@ -150,6 +215,7 @@ const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{ok:true,database:'sqlite',rooms:rooms.size});
   if(req.method==='GET'&&(url.pathname==='/'||url.pathname==='/index.html')){res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});return fs.createReadStream(path.join(__dirname,'public','index.html')).pipe(res)}
+  if(req.method==='GET'&&url.pathname==='/stream')return handleStream(req,res,url);
   try {
     if(req.method==='POST'&&url.pathname==='/api/auth'){
       const b=await readBody(req);let tg=verifyTelegram(b.initData);let id,name,username,photo;
@@ -158,6 +224,12 @@ const server=http.createServer(async(req,res)=>{
       const u=ensureUser(id,name,username,photo);const token=sign({id:u.id,exp:Date.now()+30*86400*1000});return json(res,200,{token,user:u});
     }
     if(req.method==='GET'&&url.pathname==='/api/me'){const u=requireUser(req,res);if(!u)return;return json(res,200,{user:u});}
+    if(url.pathname==='/api/stream-url'&&req.method==='GET'){
+      const u=requireUser(req,res);if(!u)return;const source=url.searchParams.get('source'),id=clean(url.searchParams.get('id'),60);
+      if(source!=='vk'||!VKID_RE.test(id))return json(res,400,{error:'Некорректное видео'});
+      try{await resolveDirect(id)}catch(e){return json(res,502,{error:e.message})}
+      const t=sign({k:'stream',v:id,exp:Date.now()+6*3600*1000});return json(res,200,{url:'/stream?t='+encodeURIComponent(t)});
+    }
     if(url.pathname==='/api/video-info'&&req.method==='GET'){
       const u=requireUser(req,res);if(!u)return;const source=url.searchParams.get('source'),id=clean(url.searchParams.get('id'),40);
       if(!((source==='yt'&&/^[\w-]{11}$/.test(id))||(source==='vk'&&/^-?\d+_\d+(?:_\w{6,24})?$/.test(id))))return json(res,400,{error:'Некорректное видео'});
@@ -166,7 +238,11 @@ const server=http.createServer(async(req,res)=>{
     if(url.pathname==='/api/search'&&req.method==='GET'){
       const u=requireUser(req,res);if(!u)return;const provider=url.searchParams.get('provider');const term=clean(url.searchParams.get('q'),120);if(term.length<2)return json(res,400,{error:'Введите хотя бы 2 символа'});
       if(provider==='youtube'){
-        if(!YOUTUBE_API_KEY)return json(res,503,{error:'Поиск YouTube не настроен. Добавьте YOUTUBE_API_KEY в .env'});
+        if(!YOUTUBE_API_KEY){
+          try{const d=JSON.parse(await ytdlp(['--flat-playlist','--dump-single-json','ytsearch18:'+term],30000));
+            return json(res,200,{items:(d.entries||[]).filter(x=>x&&/^[\w-]{11}$/.test(x.id||'')).map(x=>({src:'yt',vid:x.id,title:clean(x.title,180)||'Видео',description:'',thumbnail:safeThumb('yt',x.id,''),channel:clean(x.channel||x.uploader||'YouTube',80)}))});
+          }catch(e){return json(res,503,{error:'Поиск YouTube: добавьте YOUTUBE_API_KEY или установите yt-dlp ('+e.message+')'})}
+        }
         const api=new URL('https://www.googleapis.com/youtube/v3/search');api.search=new URLSearchParams({part:'snippet',type:'video',maxResults:'18',q:term,key:YOUTUBE_API_KEY}).toString();const r=await fetchT(api);const d=await r.json();if(!r.ok)return json(res,502,{error:d.error?.message||'Ошибка YouTube API'});
         return json(res,200,{items:(d.items||[]).map(x=>({src:'yt',vid:x.id.videoId,title:x.snippet.title,description:x.snippet.description,thumbnail:safeThumb('yt',x.id.videoId,''),channel:x.snippet.channelTitle}))});
       }
@@ -193,7 +269,7 @@ function roomFor(id){if(!rooms.has(id))rooms.set(id,{id,clients:new Map(),voice:
 function broadcast(room,data,except){for(const c of room.clients.keys())if(c!==except)send(c,data)}
 function leave(ws){const room=ws.room;if(!room)return;room.clients.delete(ws);if(room.voice.delete(ws.id))broadcast(room,{t:'voice-left',id:ws.id,name:ws.name});if(ws.userId){try{q('UPDATE room_members SET last_seen=? WHERE room_id=? AND user_id=?',now(),room.id,ws.userId)}catch{}}ws.room=null;if(room.clients.size)sendRoster(room);else rooms.delete(room.id);}
 wss.on('connection',ws=>{ws.id=crypto.randomUUID();ws.isAlive=true;ws.on('pong',()=>{ws.isAlive=true});ws.on('message',raw=>{ws.isAlive=true;let m;try{m=JSON.parse(raw)}catch{return}if(!m||typeof m.t!=='string')return;
-  if(m.t==='join'){const session=authToken(m.token);if(!session){send(ws,{t:'auth-error'});return;}const u=one('SELECT * FROM users WHERE id=?',session.id);if(!u){send(ws,{t:'auth-error'});return;}ws.userId=u.id;ws.name=u.name;q('UPDATE users SET last_seen=? WHERE id=?',now(),u.id);if(ws.room)leave(ws);const id=clean(m.room,48).replace(/[^\w-]/g,'')||'lobby';const room=roomFor(id);ws.room=room;ws.name=u.name;room.clients.set(ws,u.name);ensureMember(id,u.id);const snap=roomSnapshot(id);send(ws,{t:'hello',id:ws.id,now:now(),userId:u.id,...snap,...rosterOf(room)});sendRoster(room);return;}
+  if(m.t==='join'){const session=authToken(m.token);if(!session||!session.id){send(ws,{t:'auth-error'});return;}const u=one('SELECT * FROM users WHERE id=?',session.id);if(!u){send(ws,{t:'auth-error'});return;}ws.userId=u.id;ws.name=u.name;q('UPDATE users SET last_seen=? WHERE id=?',now(),u.id);if(ws.room)leave(ws);const id=clean(m.room,48).replace(/[^\w-]/g,'')||'lobby';const room=roomFor(id);ws.room=room;ws.name=u.name;room.clients.set(ws,u.name);ensureMember(id,u.id);const snap=roomSnapshot(id);send(ws,{t:'hello',id:ws.id,now:now(),userId:u.id,...snap,...rosterOf(room)});sendRoster(room);return;}
   if(m.t==='ping'){send(ws,{t:'pong'});return;}
   const room=ws.room;if(!room)return;const id=room.id;
   if(m.t==='state'){const src=clean(m.src,4),vid=clean(m.vid,40);if(!((src==='yt'&&/^[\w-]{11}$/.test(vid))||(src==='vk'&&/^-?\d+_\d+(?:_\w{6,24})?$/.test(vid))))return;const pos=Number(m.pos);if(!Number.isFinite(pos)||pos<0||pos>2592000)return;const prevSt=parseJ(one('SELECT state_json FROM rooms WHERE id=?',id)?.state_json,null);const changing=!prevSt||prevSt.src!==src||prevSt.vid!==vid;const need=changing?'video':'control';if(!can(ws,need))return deny(ws,need);const state={src,vid,playing:!!m.playing,pos,at:now(),by:ws.id};q('INSERT INTO rooms(id,state_json,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at',id,JSON.stringify(state),now());broadcast(room,{t:'state',now:now(),state});}
