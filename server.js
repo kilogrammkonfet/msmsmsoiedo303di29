@@ -132,7 +132,82 @@ function vkParseSearchHtml(html) {
   }
   return items;
 }
+// --- Анонимный токен VK и поиск через тот же API, что использует сайт vkvideo.ru (без входа) ---
+// Константы взяты из реальных запросов сайта. Если VK их поменяет, переопределите через .env.
+const VK_WEB_CLIENT_ID = process.env.VK_WEB_CLIENT_ID || '52461373';
+const VK_WEB_CLIENT_SECRET = process.env.VK_WEB_CLIENT_SECRET || 'o557NLIkAErNhakXrQ7A';
+const VK_WEB_APP_ID = process.env.VK_WEB_APP_ID || '6287487';
+const VK_WEB_HEADERS = { 'User-Agent': UA, 'Origin': 'https://vkvideo.ru', 'Referer': 'https://vkvideo.ru/', 'Accept': 'application/json, text/plain, */*', 'Accept-Language': 'ru-RU,ru;q=0.9' };
+let vkAnon = { token: '', exp: 0 };
+async function vkAnonToken(force) {
+  if (!force && vkAnon.token && vkAnon.exp > Date.now() + 60000) return vkAnon.token;
+  const body = new URLSearchParams({
+    client_secret: VK_WEB_CLIENT_SECRET, client_id: VK_WEB_CLIENT_ID,
+    scopes: 'audio_anonymous,video_anonymous,photos_anonymous,profile_anonymous',
+    isApiOauthAnonymEnabled: 'false', version: '1', app_id: VK_WEB_APP_ID,
+  });
+  const r = await fetch('https://login.vk.ru/?act=get_anonym_token', {
+    method: 'POST', headers: { ...VK_WEB_HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body, signal: AbortSignal.timeout(8000),
+  });
+  const text = await r.text();
+  if (VK_SEARCH_DEBUG) console.log('[vk-search] anon token ->', r.status, text.replace(/"access_token":"[^"]+"/, '"access_token":"XXX"').slice(0, 200));
+  let d; try { d = JSON.parse(text); } catch { throw new Error('VK: ответ токена не JSON (HTTP ' + r.status + ')'); }
+  const t = d && d.data && d.data.access_token;
+  if (d.type !== 'okay' || !t) throw new Error('VK не выдал анонимный токен');
+  const expSec = Number(d.data.expired_at || d.data.expires || 0);
+  vkAnon = { token: t, exp: expSec > 1e9 ? expSec * 1000 : Date.now() + 20 * 60000 };
+  return t;
+}
+function vkParseCatalog(resp) {
+  const byId = new Map();
+  for (const v of (resp.videos || [])) if (v && v.id != null && v.owner_id != null) byId.set(v.owner_id + '_' + v.id, v);
+  const owners = new Map();
+  for (const g of (resp.groups || [])) owners.set(-Math.abs(g.id), g.name);
+  for (const u of (resp.profiles || [])) owners.set(u.id, ((u.first_name || '') + ' ' + (u.last_name || '')).trim());
+  const main = [], clips = [], seen = new Set();
+  for (const sec of ((resp.catalog && resp.catalog.sections) || [])) {
+    for (const b of (sec.blocks || [])) {
+      if (!Array.isArray(b.videos_ids) || !['catalog_videos', 'videos'].includes(b.data_type)) continue;
+      const isClip = b.layout && /short_video/.test(b.layout.name || '');
+      for (const id of b.videos_ids) {
+        if (!VKID_RE.test(id) || seen.has(id)) continue;
+        seen.add(id); (isClip ? clips : main).push(id);
+      }
+    }
+  }
+  // Если блоков нет, но массив videos есть, берём его как есть
+  if (!seen.size) for (const id of byId.keys()) if (!seen.has(id)) { seen.add(id); main.push(id); }
+  return [...main, ...clips].slice(0, 18).map(id => {
+    const v = byId.get(id) || {};
+    const imgs = (v.image || v.thumbs || []).slice().sort((a, b) => (b.width || 0) - (a.width || 0));
+    const th = (imgs[0] && imgs[0].url) || (v.first_frame && v.first_frame[0] && v.first_frame[0].url) || v.photo_800 || v.photo_640 || v.photo_320 || '';
+    return { src: 'vk', vid: id, title: clean(v.title, 180) || 'Видео VK', description: clean(v.description, 300), thumbnail: safeThumb('vk', id, th), channel: clean(owners.get(Number(id.split('_')[0])) || 'VK Видео', 80) };
+  });
+}
+async function vkApiGuestSearch(term, retried) {
+  const token = await vkAnonToken(!!retried);
+  const body = new URLSearchParams({ screen_ref: 'search_video_service', input_method: 'preset_from_link', q: term, access_token: token });
+  const url = `https://api.vkvideo.ru/method/catalog.getVideoSearchWeb2?v=5.289&client_id=${VK_WEB_CLIENT_ID}`;
+  const r = await fetch(url, { method: 'POST', headers: { ...VK_WEB_HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(10000) });
+  const d = await r.json();
+  if (VK_SEARCH_DEBUG) console.log('[vk-search] getVideoSearchWeb2 ->', r.status, 'keys=', Object.keys(d.response || d.error || d).join(','), d.error ? JSON.stringify(d.error).slice(0, 200) : '');
+  if (d.error) {
+    if (!retried && (d.error.error_code === 5 || /token/i.test(d.error.error_msg || ''))) return vkApiGuestSearch(term, true);
+    throw new Error('VK API: ' + clean(d.error.error_msg, 120));
+  }
+  const items = vkParseCatalog(d.response || {});
+  if (VK_SEARCH_DEBUG) console.log('[vk-search] parsed items =', items.length, 'withTitle =', items.filter(x => x.title !== 'Видео VK').length, 'videosInResp =', ((d.response || {}).videos || []).length);
+  return items;
+}
 async function vkGuestSearch(term) {
+  try {
+    const items = await vkApiGuestSearch(term);
+    if (items.length) return items;
+  } catch (e) {
+    if (VK_SEARCH_DEBUG) console.log('[vk-search] api error', e.message);
+  }
+  // Запасной путь: разбор HTML страниц поиска
   const q = encodeURIComponent(term);
   const targets = [
     `https://m.vk.com/video?q=${q}`,
