@@ -26,6 +26,9 @@ CREATE INDEX IF NOT EXISTS messages_dm_idx ON messages(sender_id,recipient_id,cr
 CREATE INDEX IF NOT EXISTS messages_room_idx ON messages(room_id,created_at);
 CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, state_json TEXT, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS room_videos(id INTEGER PRIMARY KEY AUTOINCREMENT, room_id TEXT NOT NULL, source TEXT NOT NULL, video_id TEXT NOT NULL, title TEXT, thumbnail TEXT, by_user TEXT, created_at INTEGER NOT NULL, UNIQUE(room_id,source,video_id));`);
+// Миграции: владелец комнаты, права по умолчанию, участники комнаты
+for (const sql of ["ALTER TABLE rooms ADD COLUMN owner_id TEXT", "ALTER TABLE rooms ADD COLUMN defaults_json TEXT"]) { try { db.exec(sql); } catch {} }
+db.exec(`CREATE TABLE IF NOT EXISTS room_members(room_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member', perms_json TEXT, joined_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY(room_id,user_id));`);
 const q = (sql, ...args) => db.prepare(sql).run(...args);
 const one = (sql, ...args) => db.prepare(sql).get(...args);
 const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -81,7 +84,67 @@ function requireUser(req,res){const s=bearer(req);if(!s){json(res,401,{error:'Т
 function ensureUser(id,name,username='',photo=''){q(`INSERT INTO users(id,name,username,photo,created_at,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, username=COALESCE(NULLIF(excluded.username,''),users.username), photo=COALESCE(NULLIF(excluded.photo,''),users.photo),last_seen=excluded.last_seen`,id,clean(name,50)||'Участник',clean(username,50),clean(photo,500),now(),now());return one('SELECT * FROM users WHERE id=?',id);}
 function pair(a,b){return [a,b].sort();}
 function isFriend(a,b){return !!one("SELECT 1 AS ok FROM friendships WHERE user_id=? AND friend_id=? AND status='accepted'",a,b);}
-function roomSnapshot(id){const r=one('SELECT state_json FROM rooms WHERE id=?',id);const videos=all('SELECT source AS src,video_id AS vid,title,thumbnail,by_user AS by,created_at AS ts FROM room_videos WHERE room_id=? ORDER BY id DESC LIMIT 60',id).map(v=>({...v,thumbnail:safeThumb(v.src,v.vid,v.thumbnail)}));const chat=all('SELECT m.body AS text,u.name AS who,m.sender_id AS me,m.created_at AS at FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.room_id=? ORDER BY m.id DESC LIMIT 100',id).reverse();return {state:r?.state_json?JSON.parse(r.state_json):null,feed:videos,chat};}
+function roomSnapshot(id){const r=one('SELECT state_json FROM rooms WHERE id=?',id);const videos=all('SELECT source AS src,video_id AS vid,title,thumbnail,by_user AS by,created_at AS ts FROM room_videos WHERE room_id=? ORDER BY id DESC LIMIT 60',id).map(v=>({...v,thumbnail:safeThumb(v.src,v.vid,v.thumbnail)}));const chat=all('SELECT m.id AS id,m.body AS text,u.name AS who,m.sender_id AS me,m.created_at AS at FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.room_id=? ORDER BY m.id DESC LIMIT 100',id).reverse();return {state:r?.state_json?JSON.parse(r.state_json):null,feed:videos,chat};}
+// ===== Роли и права =====
+const PERM_KEYS = ['chat', 'video', 'control', 'voice'];
+const DEFAULT_PERMS = { chat: true, video: true, control: true, voice: true };
+const roleRank = r => r === 'owner' ? 3 : r === 'mod' ? 2 : 1;
+const parseJ = (s, f) => { try { return s ? JSON.parse(s) : f; } catch { return f; } };
+const deny = (ws, perm) => send(ws, { t: 'denied', perm });
+function normPerms(p, base) { const o = { ...base }; if (p && typeof p === 'object') for (const k of PERM_KEYS) if (typeof p[k] === 'boolean') o[k] = p[k]; return o; }
+function roomDefaults(id) { return normPerms(parseJ(one('SELECT defaults_json FROM rooms WHERE id=?', id)?.defaults_json, null), DEFAULT_PERMS); }
+function effPerms(member, defaults) { if (roleRank(member.role) >= 2) return { ...DEFAULT_PERMS }; return normPerms(parseJ(member.perms_json, null), defaults); }
+function can(ws, perm) {
+  const room = ws.room; if (!room || !ws.userId) return false;
+  const m = one('SELECT role,perms_json FROM room_members WHERE room_id=? AND user_id=?', room.id, ws.userId);
+  return !!m && !!effPerms(m, roomDefaults(room.id))[perm];
+}
+function ensureMember(roomId, userId) {
+  let r = one('SELECT owner_id FROM rooms WHERE id=?', roomId);
+  if (!r) { q('INSERT INTO rooms(id,state_json,updated_at,owner_id) VALUES(?,NULL,?,?)', roomId, now(), userId); r = { owner_id: userId }; }
+  else if (!r.owner_id) { q('UPDATE rooms SET owner_id=? WHERE id=?', userId, roomId); r.owner_id = userId; }
+  const role = r.owner_id === userId ? 'owner' : 'member';
+  q(`INSERT INTO room_members(room_id,user_id,role,joined_at,last_seen) VALUES(?,?,?,?,?)
+     ON CONFLICT(room_id,user_id) DO UPDATE SET last_seen=excluded.last_seen, role=CASE WHEN excluded.role='owner' THEN 'owner' ELSE room_members.role END`,
+    roomId, userId, role, now(), now());
+}
+function rosterOf(room) {
+  const defaults = roomDefaults(room.id); const online = new Map();
+  for (const c of room.clients.keys()) if (c.userId) online.set(c.userId, !!online.get(c.userId) || room.voice.has(c.id));
+  const members = all('SELECT m.user_id AS id,m.role,m.perms_json,m.last_seen AS lastSeen,u.name,u.username,u.photo FROM room_members m JOIN users u ON u.id=m.user_id WHERE m.room_id=? ORDER BY m.joined_at LIMIT 200', room.id)
+    .map(r => ({ id: r.id, name: r.name, username: r.username, photo: r.photo, role: r.role, lastSeen: r.lastSeen, online: online.has(r.id), inVoice: !!online.get(r.id), perms: effPerms(r, defaults) }));
+  members.sort((a, b) => (b.online - a.online) || (roleRank(b.role) - roleRank(a.role)));
+  return { members, defaults };
+}
+function sendRoster(room) { const r = rosterOf(room); for (const c of room.clients.keys()) send(c, { t: 'roster', ...r }); }
+function applyRoomSettings(ws, room, m) {
+  const mine = one('SELECT role FROM room_members WHERE room_id=? AND user_id=?', room.id, ws.userId);
+  if (!mine || roleRank(mine.role) < 2) return deny(ws, 'manage');
+  if (m.scope === 'defaults') {
+    const next = normPerms(m.perms, roomDefaults(room.id));
+    q('UPDATE rooms SET defaults_json=?,updated_at=? WHERE id=?', JSON.stringify(next), now(), room.id);
+  } else if (m.scope === 'member') {
+    const uid = clean(m.userId, 100);
+    const t = one('SELECT role,perms_json FROM room_members WHERE room_id=? AND user_id=?', room.id, uid);
+    const mr = roleRank(mine.role);
+    if (!t || uid === ws.userId || t.role === 'owner' || (mr < 3 && roleRank(t.role) >= mr)) return deny(ws, 'manage');
+    if (m.role !== undefined) {
+      if (mine.role !== 'owner' || !['member', 'mod'].includes(m.role)) return deny(ws, 'manage');
+      q('UPDATE room_members SET role=? WHERE room_id=? AND user_id=?', m.role, room.id, uid);
+    }
+    if (m.reset) q('UPDATE room_members SET perms_json=NULL WHERE room_id=? AND user_id=?', room.id, uid);
+    else if (m.perms && typeof m.perms === 'object') {
+      const cur = parseJ(t.perms_json, {}) || {};
+      for (const k of PERM_KEYS) if (typeof m.perms[k] === 'boolean') cur[k] = m.perms[k];
+      q('UPDATE room_members SET perms_json=? WHERE room_id=? AND user_id=?', JSON.stringify(cur), room.id, uid);
+    }
+  } else return;
+  // тем, у кого отняли голос, — выход из голосовой комнаты
+  for (const c of [...room.clients.keys()]) if (room.voice.has(c.id) && !can(c, 'voice')) {
+    room.voice.delete(c.id); broadcast(room, { t: 'voice-left', id: c.id, name: c.name }); send(c, { t: 'voice-error', message: 'Голосовой чат отключён для вас' });
+  }
+  sendRoster(room);
+}
 const rooms = new Map();
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost');
@@ -128,16 +191,21 @@ const wss=new WebSocketServer({server,maxPayload:16*1024});
 function send(ws,data){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(data));}
 function roomFor(id){if(!rooms.has(id))rooms.set(id,{id,clients:new Map(),voice:new Set()});return rooms.get(id)}
 function broadcast(room,data,except){for(const c of room.clients.keys())if(c!==except)send(c,data)}
-function leave(ws){const room=ws.room;if(!room)return;room.clients.delete(ws);if(room.voice.delete(ws.id))broadcast(room,{t:'voice-left',id:ws.id,name:ws.name});broadcast(room,{t:'member-left',id:ws.id,name:ws.name});ws.room=null;}
-wss.on('connection',ws=>{ws.id=crypto.randomUUID();ws.on('message',raw=>{let m;try{m=JSON.parse(raw)}catch{return}if(!m||typeof m.t!=='string')return;
-  if(m.t==='join'){const session=authToken(m.token);if(!session){send(ws,{t:'auth-error'});return;}const u=one('SELECT * FROM users WHERE id=?',session.id);if(!u){send(ws,{t:'auth-error'});return;}ws.userId=u.id;ws.name=u.name;q('UPDATE users SET last_seen=? WHERE id=?',now(),u.id);if(ws.room)leave(ws);const id=clean(m.room,48).replace(/[^\w-]/g,'')||'lobby';const room=roomFor(id);ws.room=room;ws.name=u.name;const members=[...room.clients.keys()].map(c=>({id:c.id,name:c.name,inVoice:room.voice.has(c.id)}));room.clients.set(ws,u.name);const snap=roomSnapshot(id);send(ws,{t:'hello',id:ws.id,now:now(),...snap,members});broadcast(room,{t:'member-joined',id:ws.id,name:ws.name},ws);return;}
+function leave(ws){const room=ws.room;if(!room)return;room.clients.delete(ws);if(room.voice.delete(ws.id))broadcast(room,{t:'voice-left',id:ws.id,name:ws.name});if(ws.userId){try{q('UPDATE room_members SET last_seen=? WHERE room_id=? AND user_id=?',now(),room.id,ws.userId)}catch{}}ws.room=null;if(room.clients.size)sendRoster(room);else rooms.delete(room.id);}
+wss.on('connection',ws=>{ws.id=crypto.randomUUID();ws.isAlive=true;ws.on('pong',()=>{ws.isAlive=true});ws.on('message',raw=>{ws.isAlive=true;let m;try{m=JSON.parse(raw)}catch{return}if(!m||typeof m.t!=='string')return;
+  if(m.t==='join'){const session=authToken(m.token);if(!session){send(ws,{t:'auth-error'});return;}const u=one('SELECT * FROM users WHERE id=?',session.id);if(!u){send(ws,{t:'auth-error'});return;}ws.userId=u.id;ws.name=u.name;q('UPDATE users SET last_seen=? WHERE id=?',now(),u.id);if(ws.room)leave(ws);const id=clean(m.room,48).replace(/[^\w-]/g,'')||'lobby';const room=roomFor(id);ws.room=room;ws.name=u.name;room.clients.set(ws,u.name);ensureMember(id,u.id);const snap=roomSnapshot(id);send(ws,{t:'hello',id:ws.id,now:now(),userId:u.id,...snap,...rosterOf(room)});sendRoster(room);return;}
+  if(m.t==='ping'){send(ws,{t:'pong'});return;}
   const room=ws.room;if(!room)return;const id=room.id;
-  if(m.t==='state'){const src=clean(m.src,4),vid=clean(m.vid,40);if(!((src==='yt'&&/^[\w-]{11}$/.test(vid))||(src==='vk'&&/^-?\d+_\d+(?:_\w{6,24})?$/.test(vid))))return;const pos=Number(m.pos);if(!Number.isFinite(pos)||pos<0||pos>2592000)return;const state={src,vid,playing:!!m.playing,pos,at:now(),by:ws.id};q('INSERT INTO rooms(id,state_json,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at',id,JSON.stringify(state),now());broadcast(room,{t:'state',now:now(),state});}
-  else if(m.t==='feed'){const it=m.item||{};const src=clean(it.src,4),vid=clean(it.vid,40);if(!((src==='yt'&&/^[\w-]{11}$/.test(vid))||(src==='vk'&&/^-?\d+_\d+(?:_\w{6,24})?$/.test(vid))))return;if(Date.now()-(ws.lastFeed||0)<1500)return;ws.lastFeed=Date.now();const by=ws.name;resolveMeta(src,vid).then(meta=>{try{q('INSERT OR IGNORE INTO room_videos(room_id,source,video_id,title,thumbnail,by_user,created_at) VALUES(?,?,?,?,?,?,?)',id,src,vid,meta.title,meta.thumbnail,by,now())}catch{}const item=all('SELECT source AS src,video_id AS vid,title,thumbnail,by_user AS by,created_at AS ts FROM room_videos WHERE room_id=? AND source=? AND video_id=?',id,src,vid)[0];if(item){item.thumbnail=safeThumb(item.src,item.vid,item.thumbnail);broadcast(room,{t:'feed',item})}})}
-  else if(m.t==='ev'){const k=clean(m.k,10);if(!['react','mreact','typing'].includes(k))return;const tn=Date.now();if(tn-(ws.lastEv||0)<120)return;ws.lastEv=tn;broadcast(room,{t:'ev',k,from:ws.userId,who:ws.name,e:clean(m.e,8),mid:Number(m.mid)||0},ws);return}
-if(m.t==='chat'){const body=clean(m.text,500);if(!body)return;const result=q('INSERT INTO messages(room_id,sender_id,body,created_at) VALUES(?,?,?,?)',id,ws.userId,body,now());const msg={who:ws.name,text:body,me:ws.userId,at:now(),id:Number(result.lastInsertRowid)};broadcast(room,{t:'chat',msg});}
-  else if(m.t==='voice-join'){if(room.voice.has(ws.id))return;if(room.voice.size>=6){send(ws,{t:'voice-error',message:'В голосовой комнате максимум 6 участников'});return;}room.voice.add(ws.id);const peers=[...room.voice].filter(x=>x!==ws.id).map(pid=>{const c=[...room.clients.keys()].find(x=>x.id===pid);return{id:pid,name:c?.name||'Участник'}});send(ws,{t:'voice-peers',peers});broadcast(room,{t:'voice-joined',id:ws.id,name:ws.name},ws);}
-  else if(m.t==='voice-leave'){if(room.voice.delete(ws.id))broadcast(room,{t:'voice-left',id:ws.id,name:ws.name});}
+  if(m.t==='state'){const src=clean(m.src,4),vid=clean(m.vid,40);if(!((src==='yt'&&/^[\w-]{11}$/.test(vid))||(src==='vk'&&/^-?\d+_\d+(?:_\w{6,24})?$/.test(vid))))return;const pos=Number(m.pos);if(!Number.isFinite(pos)||pos<0||pos>2592000)return;const prevSt=parseJ(one('SELECT state_json FROM rooms WHERE id=?',id)?.state_json,null);const changing=!prevSt||prevSt.src!==src||prevSt.vid!==vid;const need=changing?'video':'control';if(!can(ws,need))return deny(ws,need);const state={src,vid,playing:!!m.playing,pos,at:now(),by:ws.id};q('INSERT INTO rooms(id,state_json,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at',id,JSON.stringify(state),now());broadcast(room,{t:'state',now:now(),state});}
+  else if(m.t==='feed'){if(!can(ws,'video'))return deny(ws,'video');const it=m.item||{};const src=clean(it.src,4),vid=clean(it.vid,40);if(!((src==='yt'&&/^[\w-]{11}$/.test(vid))||(src==='vk'&&/^-?\d+_\d+(?:_\w{6,24})?$/.test(vid))))return;if(Date.now()-(ws.lastFeed||0)<1500)return;ws.lastFeed=Date.now();const by=ws.name;resolveMeta(src,vid).then(meta=>{try{q('INSERT OR IGNORE INTO room_videos(room_id,source,video_id,title,thumbnail,by_user,created_at) VALUES(?,?,?,?,?,?,?)',id,src,vid,meta.title,meta.thumbnail,by,now())}catch{}const item=all('SELECT source AS src,video_id AS vid,title,thumbnail,by_user AS by,created_at AS ts FROM room_videos WHERE room_id=? AND source=? AND video_id=?',id,src,vid)[0];if(item){item.thumbnail=safeThumb(item.src,item.vid,item.thumbnail);broadcast(room,{t:'feed',item})}})}
+  else if(m.t==='ev'){const k=clean(m.k,10);if(!['react','mreact','typing'].includes(k))return;if(!can(ws,'chat'))return;const tn=Date.now();if(tn-(ws.lastEv||0)<120)return;ws.lastEv=tn;broadcast(room,{t:'ev',k,from:ws.userId,who:ws.name,e:clean(m.e,8),mid:Number(m.mid)||0},ws);return}
+if(m.t==='chat'){if(!can(ws,'chat'))return deny(ws,'chat');const body=clean(m.text,500);if(!body)return;const result=q('INSERT INTO messages(room_id,sender_id,body,created_at) VALUES(?,?,?,?)',id,ws.userId,body,now());const msg={who:ws.name,text:body,me:ws.userId,at:now(),id:Number(result.lastInsertRowid)};broadcast(room,{t:'chat',msg});}
+  else if(m.t==='voice-join'){if(room.voice.has(ws.id))return;if(!can(ws,'voice'))return deny(ws,'voice');if(room.voice.size>=6){send(ws,{t:'voice-error',message:'В голосовой комнате максимум 6 участников'});return;}room.voice.add(ws.id);const peers=[...room.voice].filter(x=>x!==ws.id).map(pid=>{const c=[...room.clients.keys()].find(x=>x.id===pid);return{id:pid,name:c?.name||'Участник'}});send(ws,{t:'voice-peers',peers});broadcast(room,{t:'voice-joined',id:ws.id,name:ws.name},ws);sendRoster(room);}
+  else if(m.t==='voice-leave'){if(room.voice.delete(ws.id)){broadcast(room,{t:'voice-left',id:ws.id,name:ws.name});sendRoster(room);}}
   else if(m.t==='rtc'){const to=clean(m.to,50),target=[...room.clients.keys()].find(c=>c.id===to&&room.voice.has(c.id));if(!target||!room.voice.has(ws.id))return;const signal=m.signal;if(!signal||!['offer','answer','candidate'].includes(signal.type))return;send(target,{t:'rtc',from:ws.id,signal});}
+  else if(m.t==='room-set'){applyRoomSettings(ws,room,m);}
  });ws.on('close',()=>leave(ws));ws.on('error',()=>leave(ws));});
+// Мёртвые соединения (приложение свернули/сеть пропала) закрываем, чтобы комната не держала «призраков»
+const heartbeat=setInterval(()=>{for(const c of wss.clients){if(c.isAlive===false){c.terminate();continue}c.isAlive=false;try{c.ping()}catch{}}},25000);
+wss.on('close',()=>clearInterval(heartbeat));
 server.listen(PORT,()=>console.log(`Watch Together listening on ${PORT}; SQLite: ${DB_PATH}`));
